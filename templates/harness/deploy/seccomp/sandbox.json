@@ -1,0 +1,25 @@
+{
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "archMap": [
+    {"architecture": "SCMP_ARCH_X86_64", "subArchitectures": ["SCMP_ARCH_X86", "SCMP_ARCH_X32"]},
+    {"architecture": "SCMP_ARCH_AARCH64", "subArchitectures": ["SCMP_ARCH_ARM"]}
+  ],
+  "syscalls": [
+    {
+      "names": [
+        "ptrace", "process_vm_readv", "process_vm_writev",
+        "bpf", "perf_event_open", "keyctl", "add_key", "request_key",
+        "mount", "umount2", "pivot_root", "chroot",
+        "init_module", "finit_module", "delete_module",
+        "setns", "unshare",
+        "reboot", "kexec_load", "kexec_file_load",
+        "swapon", "swapoff", "acct", "quotactl",
+        "open_by_handle_at", "name_to_handle_at",
+        "userfaultfd", "io_uring_setup", "fanotify_init"
+      ],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 1,
+      "comment": "Deny kernel-level escape and host-observation syscalls in sandbox units."
+    }
+  ]
+}

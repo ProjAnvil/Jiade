@@ -1,0 +1,470 @@
+name: harness
+
+# Full-fidelity personal harness stack. No shared bearer token: every Go peer
+# presents a five-minute workload SVID over mutual TLS. Every allowed flow has
+# its own two-member internal bridge network. The source of truth is
+# policy/network-policy.yaml; run `make policy-check` to prove they agree.
+
+x-build: &build
+  context: .
+  dockerfile: Dockerfile
+
+x-image: &image harness/harnessd:dev
+
+x-health: &health
+  test: ["CMD", "harnessd", "healthcheck"]
+  interval: 5s
+  timeout: 4s
+  retries: 40
+  start_period: 20s
+
+x-common-env: &common-env
+  HARNESS_MTLS_ENABLED: "1"
+  HARNESS_SERVICE_TOKEN: ${HARNESS_SERVICE_TOKEN:-dev-service-token}
+  HARNESS_TELEMETRY_URL: https://telemetry:8080
+  HARNESS_AUDIT_URL: https://audit:8080
+  HARNESS_IDENTITY_URL: https://identity:8080
+  HARNESS_SESSION_URL: https://session:8080
+  HARNESS_MANAGER_URL: https://sandbox-manager:8080
+  HARNESS_ARTIFACT_URL: https://artifact:8080
+  HARNESS_EGRESS_URL: https://egress-gateway:3128
+  HARNESS_SECRETS_URL: https://secrets-broker:8080
+  HARNESS_GATEWAY_URL: https://gateway:8080
+  HARNESS_GATEWAY_TOKEN: ${HARNESS_GATEWAY_TOKEN:-dev-gateway-token}
+  HARNESS_WORM_URL: https://worm-store:8080
+  HARNESS_MCP_URL: https://mcp-server:8080
+  HARNESS_TENANT: ${HARNESS_TENANT:-default}
+  HARNESS_MODEL_NAME: ${HARNESS_MODEL_NAME:-harness-dev}
+  HARNESS_EXEC_TIMEOUT_MS: ${HARNESS_EXEC_TIMEOUT_MS:-300000}
+  HARNESS_SANDBOX_LEASE_SECONDS: ${HARNESS_SANDBOX_LEASE_SECONDS:-3600}
+
+x-common: &common
+  build: *build
+  image: *image
+  init: true
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes:
+    - identity-socket:/run/identity
+
+networks:
+  hp_edge:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  hp_console:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  hp_wan:
+    driver: bridge
+
+  hp_console_gateway: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.0/29}]}}
+  hp_console_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.8/29}]}}
+  hp_console_manager: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.16/29}]}}
+  hp_console_session: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.24/29}]}}
+  hp_console_identity: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.32/29}]}}
+  hp_gw_brain: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.40/29}]}}
+  hp_gw_session: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.48/29}]}}
+  hp_gw_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.56/29}]}}
+  hp_brain_session: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.64/29}]}}
+  hp_brain_model: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.72/29}]}}
+  hp_brain_policy: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.80/29}]}}
+  hp_brain_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.88/29}]}}
+  hp_session_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.96/29}]}}
+  hp_model_egress: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.104/29}]}}
+  hp_model_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.112/29}]}}
+  hp_policy_manager: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.120/29}]}}
+  hp_policy_sandbox_1: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.128/29}]}}
+  hp_policy_sandbox_2: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.136/29}]}}
+  hp_policy_sandbox_3: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.144/29}]}}
+  hp_policy_artifact: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.152/29}]}}
+  hp_policy_egress: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.160/29}]}}
+  hp_policy_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.168/29}]}}
+  hp_manager_sandbox_1: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.176/29}]}}
+  hp_manager_sandbox_2: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.184/29}]}}
+  hp_manager_sandbox_3: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.192/29}]}}
+  hp_manager_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.200/29}]}}
+  hp_s1_artifact: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.208/29}]}}
+  hp_s2_artifact: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.216/29}]}}
+  hp_s3_artifact: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.224/29}]}}
+  hp_s1_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.232/29}]}}
+  hp_s2_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.240/29}]}}
+  hp_s3_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.0.248/29}]}}
+  hp_s1_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.0/29}]}}
+  hp_s2_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.8/29}]}}
+  hp_s3_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.16/29}]}}
+  hp_artifact_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.24/29}]}}
+  hp_egress_secrets: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.32/29}]}}
+  hp_egress_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.40/29}]}}
+  hp_secrets_identity: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.48/29}]}}
+  hp_secrets_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.56/29}]}}
+  hp_identity_openbao: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.64/29}]}}
+  hp_identity_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.72/29}]}}
+  hp_audit_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.80/29}]}}
+  hp_gw_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.88/29}]}}
+  hp_brain_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.96/29}]}}
+  hp_session_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.104/29}]}}
+  hp_model_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.112/29}]}}
+  hp_policy_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.120/29}]}}
+  hp_artifact_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.128/29}]}}
+  hp_egress_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.136/29}]}}
+  hp_manager_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.144/29}]}}
+  hp_session_pg: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.152/29}]}}
+  hp_audit_pg: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.160/29}]}}
+  hp_artifact_pg: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.168/29}]}}
+  hp_telemetry_pg: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.176/29}]}}
+  hp_brain_pg: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.184/29}]}}
+  hp_audit_worm: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.192/29}]}}
+  hp_console_worm: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.200/29}]}}
+  hp_console_audit: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.208/29}]}}
+  hp_console_policy: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.216/29}]}}
+  hp_policy_mcp: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.224/29}]}}
+  hp_mcp_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.232/29}]}}
+  hp_worm_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.240/29}]}}
+  hp_mock_telemetry: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.1.248/29}]}}
+  hp_egress_identity: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.2.0/29}]}}
+  hp_egress_mock: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.2.8/29}]}}
+  hp_console_brain: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.2.16/29}]}}
+  hp_policy_pg: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.2.24/29}]}}
+  hp_identity_pg: {driver: bridge, internal: true, ipam: {config: [{subnet: 198.18.2.32/29}]}}
+
+volumes:
+  identity-socket:
+  identity-data:
+  openbao-data:
+  session-data:
+  artifact-data:
+  audit-data:
+  telemetry-data:
+  postgres-data:
+  worm-data:
+  sandbox-work:
+
+services:
+  openbao:
+    image: openbao/openbao:2.4.0
+    command: ["server", "-config=/openbao/config.hcl"]
+    user: "0:0"
+    init: true
+    restart: unless-stopped
+    volumes:
+      - ./deploy/openbao/config.hcl:/openbao/config.hcl:ro
+      - openbao-data:/openbao/file
+    networks: [hp_identity_openbao]
+
+  identity:
+    <<: *common
+    command: ["harnessd", "identity"]
+    user: "10210"
+    networks: [hp_console_identity, hp_egress_identity, hp_identity_openbao, hp_identity_pg, hp_identity_telemetry, hp_secrets_identity]
+    environment:
+      <<: *common-env
+      HARNESS_PG_DSN: postgres://harness:harness@postgres:5432/harness?sslmode=disable
+      HARNESS_PROVIDER_KEY: ${HARNESS_PROVIDER_KEY:-dev-provider-key}
+      HARNESS_OPENBAO_URL: http://openbao:8200
+      HARNESS_OPENBAO_STATE: /data/openbao-state.json
+      HARNESS_IDENTITY_MAP: "10201=access/gateway,10202=control/brain,10203=control/session,10204=control/model-router,10205=execution/policy,10206=execution/artifact,10207=egress/egress-gateway,10208=governance/secrets-broker,10209=governance/audit,10210=governance/identity,10211=execution/sandbox-manager,10212=execution/sandbox-1,10213=execution/sandbox-2,10214=execution/sandbox-3,10215=governance/telemetry,10216=operator/console,10217=governance/worm-store,10218=execution/mcp-server,10219=fixture/mock-upstream"
+    volumes:
+      - identity-socket:/run/identity
+      - identity-data:/data
+    healthcheck: *health
+    depends_on: [openbao]
+
+  gateway:
+    <<: *common
+    command: ["harnessd", "gateway"]
+    user: "10201"
+    ports: ["18080:8080"]
+    networks: [hp_console_gateway, hp_edge, hp_gw_audit, hp_gw_brain, hp_gw_session, hp_gw_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_BRAIN_URL: https://brain:8080
+    healthcheck: *health
+    depends_on: [identity, brain, session, audit, telemetry]
+
+  console:
+    <<: *common
+    command: ["harnessd", "console"]
+    user: "10216"
+    ports: ["18081:8080"]
+    networks: [hp_console, hp_console_audit, hp_console_brain, hp_console_gateway, hp_console_identity, hp_console_manager, hp_console_policy, hp_console_session, hp_console_telemetry, hp_console_worm]
+    environment:
+      <<: *common-env
+      HARNESS_HEALTH_URL: http://127.0.0.1:8080/healthz
+    healthcheck: *health
+    depends_on: [identity, gateway, telemetry, sandbox-manager, session]
+
+  brain:
+    <<: *common
+    command: ["harnessd", "brain"]
+    user: "10202"
+    networks: [hp_brain_audit, hp_brain_model, hp_brain_pg, hp_brain_policy, hp_brain_session, hp_brain_telemetry, hp_console_brain, hp_gw_brain]
+    environment:
+      <<: *common-env
+      HARNESS_PG_DSN: postgres://harness:harness@postgres:5432/harness?sslmode=disable
+      HARNESS_MODEL_BASE_URL: https://model-router:8080/v1
+      HARNESS_POLICY_URL: https://policy:8080
+    healthcheck: *health
+    depends_on: [identity, session, model-router, policy, telemetry, audit]
+
+  session:
+    <<: *common
+    command: ["harnessd", "session"]
+    user: "10203"
+    networks: [hp_brain_session, hp_console_session, hp_gw_session, hp_session_audit, hp_session_pg, hp_session_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_PG_DSN: postgres://harness:harness@postgres:5432/harness?sslmode=disable
+      HARNESS_DATA_DIR: /data
+      HARNESS_TOKEN_BUDGET: ${HARNESS_TOKEN_BUDGET:-20000}
+    volumes:
+      - identity-socket:/run/identity
+      - session-data:/data
+    healthcheck: *health
+    depends_on: [identity, audit, telemetry]
+
+  model-router:
+    <<: *common
+    command: ["harnessd", "model-router"]
+    user: "10204"
+    networks: [hp_brain_model, hp_model_audit, hp_model_egress, hp_model_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_MODEL_MODE: ${HARNESS_MODEL_MODE:-stub}
+      HARNESS_UPSTREAM_URL: ${HARNESS_UPSTREAM_URL:-http://api.openai.com/v1/chat/completions}
+    healthcheck: *health
+    depends_on: [identity, egress-gateway, telemetry, audit]
+
+  policy:
+    <<: *common
+    command: ["harnessd", "policy"]
+    user: "10205"
+    networks: [hp_brain_policy, hp_console_policy, hp_policy_artifact, hp_policy_audit, hp_policy_egress, hp_policy_manager, hp_policy_mcp, hp_policy_pg, hp_policy_sandbox_1, hp_policy_sandbox_2, hp_policy_sandbox_3, hp_policy_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_PG_DSN: postgres://harness:harness@postgres:5432/harness?sslmode=disable
+      HARNESS_TOOL_RULES: /policy/tool-rules.yaml
+    volumes:
+      - identity-socket:/run/identity
+      - ./policy/tool-rules.yaml:/policy/tool-rules.yaml:ro
+    healthcheck: *health
+    depends_on: [identity, sandbox-manager, artifact, egress-gateway, telemetry, audit]
+
+  sandbox-manager:
+    <<: *common
+    command: ["harnessd", "sandbox-manager"]
+    user: "10211"
+    networks: [hp_console_manager, hp_manager_audit, hp_manager_sandbox_1, hp_manager_sandbox_2, hp_manager_sandbox_3, hp_manager_telemetry, hp_policy_manager]
+    environment:
+      <<: *common-env
+      HARNESS_SANDBOX_ENDPOINTS: "sandbox-1=https://sandbox-1:8080,sandbox-2=https://sandbox-2:8080,sandbox-3=https://sandbox-3:8080"
+    healthcheck: *health
+    depends_on: [identity, sandbox-1, sandbox-2, sandbox-3, telemetry, audit]
+
+  sandbox-1:
+    <<: *common
+    command: ["harnessd", "sandbox-unit"]
+    user: "10212:10212"
+    hostname: sandbox-1
+    networks: [hp_manager_sandbox_1, hp_policy_sandbox_1, hp_s1_artifact, hp_s1_audit, hp_s1_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_SERVICE_NAME: sandbox-1
+      HARNESS_SANDBOX_ID: sandbox-1
+    tmpfs: [/tmp]
+    volumes:
+      - identity-socket:/run/identity
+      - sandbox-work:/workspace
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/seccomp/sandbox.json
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck: *health
+    depends_on: [identity, artifact, telemetry, audit]
+
+  sandbox-2:
+    <<: *common
+    command: ["harnessd", "sandbox-unit"]
+    user: "10213:10212"
+    hostname: sandbox-2
+    networks: [hp_manager_sandbox_2, hp_policy_sandbox_2, hp_s2_artifact, hp_s2_audit, hp_s2_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_SERVICE_NAME: sandbox-2
+      HARNESS_SANDBOX_ID: sandbox-2
+    tmpfs: [/tmp]
+    volumes:
+      - identity-socket:/run/identity
+      - sandbox-work:/workspace
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/seccomp/sandbox.json
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck: *health
+    depends_on: [identity, artifact, telemetry, audit]
+
+  sandbox-3:
+    <<: *common
+    command: ["harnessd", "sandbox-unit"]
+    user: "10214:10212"
+    hostname: sandbox-3
+    networks: [hp_manager_sandbox_3, hp_policy_sandbox_3, hp_s3_artifact, hp_s3_audit, hp_s3_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_SERVICE_NAME: sandbox-3
+      HARNESS_SANDBOX_ID: sandbox-3
+    tmpfs: [/tmp]
+    volumes:
+      - identity-socket:/run/identity
+      - sandbox-work:/workspace
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/seccomp/sandbox.json
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck: *health
+    depends_on: [identity, artifact, telemetry, audit]
+
+  artifact:
+    <<: *common
+    command: ["harnessd", "artifact"]
+    user: "10206"
+    networks: [hp_artifact_audit, hp_artifact_pg, hp_artifact_telemetry, hp_policy_artifact, hp_s1_artifact, hp_s2_artifact, hp_s3_artifact]
+    environment:
+      <<: *common-env
+      HARNESS_PG_DSN: postgres://harness:harness@postgres:5432/harness?sslmode=disable
+      HARNESS_DATA_DIR: /data
+    volumes:
+      - identity-socket:/run/identity
+      - artifact-data:/data
+    healthcheck: *health
+    depends_on: [identity, telemetry, audit]
+
+  egress-gateway:
+    <<: *common
+    command: ["harnessd", "egress"]
+    user: "10207"
+    networks: [hp_egress_audit, hp_egress_identity, hp_egress_mock, hp_egress_secrets, hp_egress_telemetry, hp_model_egress, hp_policy_egress, hp_wan]
+    environment:
+      <<: *common-env
+      HARNESS_ALLOWLIST_FILE: /policy/allowlist.conf
+      HARNESS_DENY_CIDRS_FILE: /policy/deny-cidrs.conf
+      HARNESS_INJECT_FILE: /policy/inject-hosts.conf
+      HARNESS_HEALTH_URL: https://127.0.0.1:3128/healthz
+      HARNESS_SERVICE_NAME: egress-gateway
+      HARNESS_UPSTREAM_PROXY: ${HARNESS_UPSTREAM_PROXY:-}
+    volumes:
+      - identity-socket:/run/identity
+      - ./deploy/egress/allowlist.conf:/policy/allowlist.conf:ro
+      - ./deploy/egress/deny-cidrs.conf:/policy/deny-cidrs.conf:ro
+      - ./deploy/egress/inject-hosts.conf:/policy/inject-hosts.conf:ro
+    healthcheck: *health
+    depends_on: [identity, secrets-broker, telemetry, audit]
+
+  secrets-broker:
+    <<: *common
+    command: ["harnessd", "secrets"]
+    user: "10208"
+    networks: [hp_egress_secrets, hp_secrets_identity, hp_secrets_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_SERVICE_NAME: secrets-broker
+    healthcheck: *health
+    depends_on: [identity, telemetry]
+
+  audit:
+    <<: *common
+    command: ["harnessd", "audit"]
+    user: "10209"
+    networks: [hp_artifact_audit, hp_audit_pg, hp_audit_telemetry, hp_audit_worm, hp_brain_audit, hp_console_audit, hp_egress_audit, hp_gw_audit, hp_manager_audit, hp_model_audit, hp_policy_audit, hp_s1_audit, hp_s2_audit, hp_s3_audit, hp_session_audit]
+    environment:
+      <<: *common-env
+      HARNESS_PG_DSN: postgres://harness:harness@postgres:5432/harness?sslmode=disable
+      HARNESS_DATA_DIR: /data
+    volumes:
+      - identity-socket:/run/identity
+      - audit-data:/data
+    healthcheck: *health
+    depends_on: [identity, telemetry]
+
+  telemetry:
+    <<: *common
+    command: ["harnessd", "telemetry"]
+    user: "10215"
+    networks: [hp_artifact_telemetry, hp_audit_telemetry, hp_brain_telemetry, hp_console_telemetry, hp_egress_telemetry, hp_gw_telemetry, hp_identity_telemetry, hp_manager_telemetry, hp_mcp_telemetry, hp_mock_telemetry, hp_model_telemetry, hp_policy_telemetry, hp_s1_telemetry, hp_s2_telemetry, hp_s3_telemetry, hp_secrets_telemetry, hp_session_telemetry, hp_telemetry_pg, hp_worm_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_PG_DSN: postgres://harness:harness@postgres:5432/harness?sslmode=disable
+      HARNESS_DATA_DIR: /data
+    volumes:
+      - identity-socket:/run/identity
+      - telemetry-data:/data
+    healthcheck: *health
+    depends_on: [identity]
+
+  postgres:
+    image: postgres:17-alpine
+    init: true
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: harness
+      POSTGRES_PASSWORD: harness
+      POSTGRES_DB: harness
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [hp_artifact_pg, hp_audit_pg, hp_brain_pg, hp_identity_pg, hp_policy_pg, hp_session_pg, hp_telemetry_pg]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harness -d harness"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  worm-store:
+    <<: *common
+    command: ["harnessd", "worm-store"]
+    user: "10217"
+    networks: [hp_audit_worm, hp_console_worm, hp_worm_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_DATA_DIR: /data
+      HARNESS_SERVICE_NAME: worm-store
+    volumes:
+      - identity-socket:/run/identity
+      - worm-data:/data
+    healthcheck: *health
+    depends_on: [identity, telemetry]
+
+  mcp-server:
+    <<: *common
+    command: ["harnessd", "mcp-server"]
+    user: "10218"
+    networks: [hp_mcp_telemetry, hp_policy_mcp]
+    environment:
+      <<: *common-env
+      HARNESS_SERVICE_NAME: mcp-server
+    healthcheck: *health
+    depends_on: [identity, telemetry, policy]
+
+  mock-upstream:
+    <<: *common
+    command: ["harnessd", "mock-upstream"]
+    user: "10219"
+    hostname: mock-upstream
+    networks: [hp_egress_mock, hp_mock_telemetry]
+    environment:
+      <<: *common-env
+      HARNESS_SERVICE_NAME: mock-upstream
+      HARNESS_HTTP_ADDR: ":443"
+      HARNESS_HEALTH_URL: http://127.0.0.1:443/healthz
+    healthcheck: *health
+    depends_on: [identity, telemetry]

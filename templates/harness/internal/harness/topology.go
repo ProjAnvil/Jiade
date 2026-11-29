@@ -1,0 +1,474 @@
+// Package-level topology helpers: the declarative network policy is the single
+// source of truth. cmd/policygen renders derived artifacts and verifies that
+// compose.yaml still implements the declared reachability.
+package harness
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const policyFile = "policy/network-policy.yaml"
+
+// WorkloadSpec is one role in the harness ecosystem.
+type WorkloadSpec struct {
+	Name      string `yaml:"name"`
+	Tier      string `yaml:"tier"`
+	Port      int    `yaml:"port"`
+	Label     string `yaml:"label"`
+	Published bool   `yaml:"published"`
+}
+
+// SegmentSpec is a non-pairwise network with special host/internet semantics.
+type SegmentSpec struct {
+	Name     string   `yaml:"name"`
+	Kind     string   `yaml:"kind"`
+	Internal bool     `yaml:"internal"`
+	Members  []string `yaml:"members"`
+}
+
+// FlowSpec is one allowed L3/L4 path. Each flow gets its own two-member network.
+type FlowSpec struct {
+	From     string `yaml:"from"`
+	To       string `yaml:"to"`
+	Network  string `yaml:"network"`
+	Port     int    `yaml:"port"`
+	Protocol string `yaml:"protocol"`
+}
+
+// EgressSpec is the default-deny outbound policy enforced by egress-gateway.
+type EgressSpec struct {
+	AllowDomains         []string `yaml:"allow_domains"`
+	DenyCIDRs            []string `yaml:"deny_cidrs"`
+	InjectCredentialsFor []string `yaml:"inject_credentials_for"`
+}
+
+// NetworkPolicy is the source of truth for the whole network architecture.
+type NetworkPolicy struct {
+	Version   int            `yaml:"version"`
+	Default   string         `yaml:"default"`
+	Workloads []WorkloadSpec `yaml:"workloads"`
+	Segments  []SegmentSpec  `yaml:"segments"`
+	Flows     []FlowSpec     `yaml:"flows"`
+	Egress    EgressSpec     `yaml:"egress"`
+}
+
+// LoadPolicy reads and validates the policy file.
+func LoadPolicy(root string) (*NetworkPolicy, error) {
+	data, err := os.ReadFile(filepath.Join(root, policyFile))
+	if err != nil {
+		return nil, err
+	}
+	var p NetworkPolicy
+	if err := yaml.Unmarshal(data, &p); err != nil {
+		return nil, err
+	}
+	if p.Default != "deny" {
+		return nil, fmt.Errorf("policy default must be deny, got %q", p.Default)
+	}
+	known := map[string]bool{}
+	for _, w := range p.Workloads {
+		if known[w.Name] {
+			return nil, fmt.Errorf("duplicate workload %q", w.Name)
+		}
+		known[w.Name] = true
+	}
+	seenNetwork := map[string]bool{}
+	for _, s := range p.Segments {
+		if seenNetwork[s.Name] {
+			return nil, fmt.Errorf("duplicate network %q", s.Name)
+		}
+		seenNetwork[s.Name] = true
+		for _, m := range s.Members {
+			if !known[m] {
+				return nil, fmt.Errorf("segment %q references unknown workload %q", s.Name, m)
+			}
+		}
+	}
+	for _, f := range p.Flows {
+		if !known[f.From] || !known[f.To] {
+			return nil, fmt.Errorf("flow %q references unknown workload (%q -> %q)", f.Network, f.From, f.To)
+		}
+		if f.From == f.To {
+			return nil, fmt.Errorf("flow %q is a self-loop", f.Network)
+		}
+		if seenNetwork[f.Network] {
+			return nil, fmt.Errorf("duplicate network %q", f.Network)
+		}
+		seenNetwork[f.Network] = true
+	}
+	if len(p.Egress.AllowDomains) == 0 {
+		return nil, fmt.Errorf("egress allowlist is empty; default-deny would block everything")
+	}
+	return &p, nil
+}
+
+// expectedNetworks returns network name -> internal flag.
+func expectedNetworks(p *NetworkPolicy) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range p.Segments {
+		out[s.Name] = s.Internal
+	}
+	for _, f := range p.Flows {
+		out[f.Network] = true
+	}
+	return out
+}
+
+// expectedServiceNetworks returns workload -> sorted list of network names.
+func expectedServiceNetworks(p *NetworkPolicy) map[string][]string {
+	out := map[string][]string{}
+	for _, w := range p.Workloads {
+		out[w.Name] = []string{}
+	}
+	add := func(name, network string) {
+		for _, existing := range out[name] {
+			if existing == network {
+				return
+			}
+		}
+		out[name] = append(out[name], network)
+	}
+	for _, s := range p.Segments {
+		for _, m := range s.Members {
+			add(m, s.Name)
+		}
+	}
+	for _, f := range p.Flows {
+		add(f.From, f.Network)
+		add(f.To, f.Network)
+	}
+	for name := range out {
+		sort.Strings(out[name])
+	}
+	return out
+}
+
+func listFile(header string, entries []string) string {
+	var b strings.Builder
+	b.WriteString(header)
+	for _, entry := range entries {
+		b.WriteString(entry)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// dnsEgress returns the shared DNS allowance used by the K8s parity manifest.
+func dnsEgress() string {
+	return `  # DNS is the only cluster-wide egress allowance.
+  - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+    ports:
+      - protocol: UDP
+        port: 53
+`
+}
+
+// GeneratedFiles renders every derived artifact, keyed by relative path.
+func ciliumNetworkPolicies(p *NetworkPolicy) string {
+	var b strings.Builder
+	b.WriteString("# Generated by cmd/policygen from policy/network-policy.yaml. Do not edit.\n")
+	b.WriteString("# Cilium parity. Apply to a cluster with Cilium as the CNI; the Compose\n")
+	b.WriteString("# stack itself has no CNI and uses pairwise internal networks instead.\n")
+	byName := map[string]WorkloadSpec{}
+	for _, w := range p.Workloads {
+		byName[w.Name] = w
+	}
+	ingress := map[string][]FlowSpec{}
+	egress := map[string][]FlowSpec{}
+	for _, f := range p.Flows {
+		ingress[f.To] = append(ingress[f.To], f)
+		egress[f.From] = append(egress[f.From], f)
+	}
+	for _, w := range p.Workloads {
+		key, value := labelParts(w)
+		b.WriteString("---\napiVersion: cilium.io/v2\nkind: CiliumNetworkPolicy\n")
+		fmt.Fprintf(&b, "metadata:\n  name: harness-%s\n  namespace: harness-dev\n", w.Name)
+		fmt.Fprintf(&b, "spec:\n  endpointSelector:\n    matchLabels:\n      %s: %s\n", key, value)
+		b.WriteString("  ingress:\n")
+		if w.Published {
+			fmt.Fprintf(&b, "    - fromEntities: [world]\n      toPorts:\n        - ports:\n            - port: %q\n              protocol: TCP\n", fmt.Sprint(w.Port))
+		}
+		for _, f := range ingress[w.Name] {
+			peer := byName[f.From]
+			pk, pv := labelParts(peer)
+			fmt.Fprintf(&b, "    - fromEndpoints:\n        - matchLabels:\n            %s: %s\n      toPorts:\n        - ports:\n            - port: %q\n              protocol: TCP\n", pk, pv, fmt.Sprint(f.Port))
+		}
+		if !w.Published && len(ingress[w.Name]) == 0 {
+			b.WriteString("    - {}\n")
+		}
+		b.WriteString("  egress:\n")
+		for _, f := range egress[w.Name] {
+			peer := byName[f.To]
+			pk, pv := labelParts(peer)
+			fmt.Fprintf(&b, "    - toEndpoints:\n        - matchLabels:\n            %s: %s\n      toPorts:\n        - ports:\n            - port: %q\n              protocol: TCP\n", pk, pv, fmt.Sprint(f.Port))
+		}
+		if w.Tier == "egress" {
+			b.WriteString("    - toFQDNs:\n")
+			for _, domain := range p.Egress.AllowDomains {
+				fmt.Fprintf(&b, "        - matchName: %q\n", domain)
+			}
+			b.WriteString("      toPorts:\n        - ports:\n            - port: \"443\"\n              protocol: TCP\n            - port: \"80\"\n              protocol: TCP\n")
+		}
+		if len(egress[w.Name]) == 0 && w.Tier != "egress" {
+			b.WriteString("    - toEntities: [none]\n")
+		}
+	}
+	return b.String()
+}
+
+func GeneratedFiles(p *NetworkPolicy) map[string]string {
+	files := map[string]string{
+		"deploy/egress/allowlist.conf": listFile(
+			"# Generated by cmd/policygen from policy/network-policy.yaml. Do not edit.\n", p.Egress.AllowDomains),
+		"deploy/egress/deny-cidrs.conf": listFile(
+			"# Generated by cmd/policygen from policy/network-policy.yaml. Do not edit.\n", p.Egress.DenyCIDRs),
+		"deploy/egress/inject-hosts.conf": listFile(
+			"# Generated by cmd/policygen from policy/network-policy.yaml. Do not edit.\n", p.Egress.InjectCredentialsFor),
+		"deploy/k8s/networkpolicy.yaml":       k8sNetworkPolicies(p),
+		"deploy/k8s/ciliumnetworkpolicy.yaml": ciliumNetworkPolicies(p),
+	}
+	return files
+}
+
+func labelParts(spec WorkloadSpec) (string, string) {
+	parts := strings.SplitN(spec.Label, "=", 2)
+	if len(parts) == 2 {
+		return parts[0], parts[1]
+	}
+	return "harness/role", spec.Name
+}
+
+func k8sNetworkPolicies(p *NetworkPolicy) string {
+	var b strings.Builder
+	b.WriteString("# Generated by cmd/policygen from policy/network-policy.yaml. Do not edit.\n")
+	b.WriteString("# Kubernetes parity: the pairwise Compose networks become per-role\n")
+	b.WriteString("# ingress/egress peers. Apply after a CNI that enforces NetworkPolicy.\n")
+	b.WriteString("apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n")
+	b.WriteString("metadata:\n  name: harness-default-deny\n  namespace: harness-dev\n")
+	b.WriteString("spec:\n  podSelector:\n    matchLabels:\n      harness/stack: harness-dev\n")
+	b.WriteString("  policyTypes: [Ingress, Egress]\n  ingress: []\n  egress:\n")
+	b.WriteString(dnsEgress())
+
+	ingress := map[string][]FlowSpec{}
+	egress := map[string][]FlowSpec{}
+	for _, f := range p.Flows {
+		ingress[f.To] = append(ingress[f.To], f)
+		egress[f.From] = append(egress[f.From], f)
+	}
+
+	for _, w := range p.Workloads {
+		key, value := labelParts(w)
+		b.WriteString("---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n")
+		fmt.Fprintf(&b, "metadata:\n  name: harness-%s\n  namespace: harness-dev\n", w.Name)
+		b.WriteString("spec:\n  podSelector:\n    matchLabels:\n      " + key + ": " + value + "\n")
+		b.WriteString("  policyTypes: [Ingress, Egress]\n")
+
+		if !w.Published && len(ingress[w.Name]) == 0 {
+			b.WriteString("  ingress: []\n")
+		} else {
+			b.WriteString("  ingress:\n")
+			if w.Published {
+				b.WriteString("    # North-south entry declared in policy/network-policy.yaml.\n")
+				fmt.Fprintf(&b, "    - from:\n        - ipBlock:\n            cidr: 0.0.0.0/0\n      ports:\n        - protocol: TCP\n          port: %d\n", w.Port)
+			}
+			for _, f := range ingress[w.Name] {
+				peer := findWorkload(p, f.From)
+				pk, pv := labelParts(peer)
+				fmt.Fprintf(&b, "    - from:\n        - podSelector:\n            matchLabels:\n              %s: %s\n      ports:\n        - protocol: TCP\n          port: %d\n", pk, pv, f.Port)
+			}
+		}
+
+		if len(egress[w.Name]) == 0 && w.Tier != "egress" {
+			b.WriteString("  egress: []\n")
+		} else {
+			b.WriteString("  egress:\n")
+			for _, f := range egress[w.Name] {
+				peer := findWorkload(p, f.To)
+				pk, pv := labelParts(peer)
+				fmt.Fprintf(&b, "    - to:\n        - podSelector:\n            matchLabels:\n              %s: %s\n      ports:\n        - protocol: TCP\n          port: %d\n", pk, pv, f.Port)
+			}
+		}
+		if w.Tier == "egress" {
+			b.WriteString("    # The only internet-capable role; cloud metadata and private ranges\n")
+			b.WriteString("    # are carved out with `except` (IPv4 CIDRs only).\n")
+			b.WriteString("    - to:\n        - ipBlock:\n            cidr: 0.0.0.0/0\n            except:\n")
+			for _, cidr := range p.Egress.DenyCIDRs {
+				ip, _, err := net.ParseCIDR(cidr)
+				if err != nil || ip.To4() == nil {
+					continue
+				}
+				fmt.Fprintf(&b, "              - %s\n", cidr)
+			}
+			b.WriteString("      ports:\n        - protocol: TCP\n          port: 80\n        - protocol: TCP\n          port: 443\n")
+		}
+	}
+	return b.String()
+}
+
+func findWorkload(p *NetworkPolicy, name string) WorkloadSpec {
+	for _, w := range p.Workloads {
+		if w.Name == name {
+			return w
+		}
+	}
+	return WorkloadSpec{Name: name, Label: "harness/role=" + name}
+}
+
+type composeNetwork struct {
+	Internal   bool              `yaml:"internal"`
+	DriverOpts map[string]string `yaml:"driver_opts"`
+}
+
+type composeService struct {
+	Networks    []string `yaml:"networks"`
+	Ports       []string `yaml:"ports"`
+	NetworkMode string   `yaml:"network_mode"`
+}
+
+type composeFile struct {
+	Networks map[string]composeNetwork `yaml:"networks"`
+	Services map[string]composeService `yaml:"services"`
+}
+
+// Verify proves compose.yaml and the generated files still match the policy.
+func Verify(root string) error {
+	p, err := LoadPolicy(root)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(root, "compose.yaml"))
+	if err != nil {
+		return err
+	}
+	var compose composeFile
+	if err := yaml.Unmarshal(data, &compose); err != nil {
+		return fmt.Errorf("parse compose.yaml: %w", err)
+	}
+
+	var problems []string
+	wantNetworks := expectedNetworks(p)
+	for name, internal := range wantNetworks {
+		got, ok := compose.Networks[name]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("compose.yaml is missing network %q", name))
+			continue
+		}
+		if got.Internal != internal {
+			problems = append(problems, fmt.Sprintf("network %q internal=%v, policy wants %v", name, got.Internal, internal))
+		}
+	}
+	for name := range compose.Networks {
+		if _, ok := wantNetworks[name]; !ok {
+			problems = append(problems, fmt.Sprintf("compose.yaml declares undeclared network %q", name))
+		}
+	}
+	for _, s := range p.Segments {
+		if s.Kind == "ingress" {
+			got := compose.Networks[s.Name].DriverOpts
+			if got["com.docker.network.bridge.enable_ip_masquerade"] != "false" {
+				problems = append(problems, fmt.Sprintf("ingress network %q must disable IP masquerade", s.Name))
+			}
+		}
+	}
+
+	wantServices := expectedServiceNetworks(p)
+	declaredPublished := map[string]bool{}
+	for _, w := range p.Workloads {
+		if w.Published {
+			declaredPublished[w.Name] = true
+		}
+	}
+	gotPublished := map[string]bool{}
+	for name, svc := range compose.Services {
+		want, ok := wantServices[name]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("compose.yaml has undeclared service %q", name))
+			continue
+		}
+		got := append([]string(nil), svc.Networks...)
+		sort.Strings(got)
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			problems = append(problems, fmt.Sprintf("service %q networks=%v, policy wants %v", name, got, want))
+		}
+		if svc.NetworkMode != "" {
+			problems = append(problems, fmt.Sprintf("service %q uses network_mode; policy requires named networks", name))
+		}
+		if len(svc.Ports) > 0 {
+			gotPublished[name] = true
+		}
+	}
+	for name := range wantServices {
+		if _, ok := compose.Services[name]; !ok {
+			problems = append(problems, fmt.Sprintf("compose.yaml is missing declared service %q", name))
+		}
+	}
+	for name := range declaredPublished {
+		if !gotPublished[name] {
+			problems = append(problems, fmt.Sprintf("declared published service %q publishes no port", name))
+		}
+	}
+	for name := range gotPublished {
+		if !declaredPublished[name] {
+			problems = append(problems, fmt.Sprintf("service %q publishes ports but policy does not declare it", name))
+		}
+	}
+
+	for path, want := range GeneratedFiles(p) {
+		got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("generated file %s is missing (run make generate)", path))
+			continue
+		}
+		if string(got) != want {
+			problems = append(problems, fmt.Sprintf("generated file %s has drifted (run make generate)", path))
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("network policy drift:\n  - %s", strings.Join(problems, "\n  - "))
+	}
+	return nil
+}
+
+// Generate writes every derived artifact to disk.
+func Generate(root string) error {
+	p, err := LoadPolicy(root)
+	if err != nil {
+		return err
+	}
+	paths := make([]string, 0, 4)
+	for path := range GeneratedFiles(p) {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(full, []byte(GeneratedFiles(p)[path]), 0o644); err != nil {
+			return err
+		}
+		fmt.Println("wrote", path)
+	}
+	return nil
+}
+
+// PolicySummary returns a stable one-line topology summary for `jiade seed`.
+func PolicySummary(root string) (string, error) {
+	p, err := LoadPolicy(root)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d workloads, %d pairwise networks, %d egress allowlist entries, default %s",
+		len(p.Workloads), len(p.Flows), len(p.Egress.AllowDomains), p.Default), nil
+}

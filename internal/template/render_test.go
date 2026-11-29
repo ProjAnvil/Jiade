@@ -148,9 +148,13 @@ func TestTemplateArchiveMatchesTemplateSources(t *testing.T) {
 		// Mirror the artifact exclusions in pack.go so the parity check holds
 		// after a local `make cover` leaves coverage profiles behind.
 		rel := filepath.ToSlash(relative)
+		base := filepath.Base(rel)
 		switch {
-		case filepath.Base(rel) == "coverage.out",
-			filepath.Base(rel) == "coverage.html",
+		case base == "coverage.out",
+			base == "coverage.html",
+			base == ".DS_Store",
+			base == ".env",
+			(strings.HasPrefix(base, ".env.") && base != ".env.example"),
 			strings.HasSuffix(rel, "/seed/seed"):
 			return nil
 		}

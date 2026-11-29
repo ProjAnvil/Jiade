@@ -1,4 +1,4 @@
-.PHONY: generate test bank-test bank-ci commerce-ci dcn-ci e2e clean
+.PHONY: generate test bank-test bank-ci commerce-ci dcn-ci harness-ci e2e clean
 
 # Pack all built-in templates → templates.tar (required by go:embed)
 generate:
@@ -31,6 +31,11 @@ commerce-ci:
 # dcn template static verification (multi-module build, test, coverage, compose topology)
 dcn-ci:
 	cd templates/bank_dcn && $(MAKE) build test cover topology-test
+
+# harness template static verification (Go 1.26 module, agent loop tests,
+# network-policy drift, compose render). No Docker daemon needed.
+harness-ci:
+	cd templates/harness && $(MAKE) build test policy-check config-check
 
 # End-to-end smoke (requires docker; acceptance #4/#5).
 # Generates a bank project from the embedded template, boots the full

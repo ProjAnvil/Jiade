@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-// templates.tar is packaged from the templates/bank by go:generate (see gen.go).
+// templates.tar is packaged from templates/ by go:generate (see gen.go).
 // Single-file embed: Avoid the limitation that go:embed cannot embed nested modules (bank/go.mod).
 //
 //go:embed templates.tar

@@ -1,2 +1,17 @@
 .worktrees/
 .superpowers/
+.DS_Store
+**/.DS_Store
+
+# Real credentials. Only *.example files belong in the repository.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Local agent state and generated evidence.
+.workbuddy/
+.ladyM/
+evidence/

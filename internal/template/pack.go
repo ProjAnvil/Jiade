@@ -1,7 +1,8 @@
 //go:build ignore
 
 // pack generates a deterministic templates.tar archive from the
-// templates/bank, templates/commerce and templates/bank_dcn directories.
+// templates/bank, templates/commerce, templates/bank_dcn and
+// templates/harness directories.
 //
 // Determinism is achieved by sorting entries by path and using fixed
 // metadata (mtime=Unix epoch, uid=0, gid=0, uniform mode 0644). This
@@ -45,9 +46,9 @@ func main() {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		// Only pack the bank, commerce and bank_dcn subdirectories.
+		// Only pack the four built-in template subdirectories.
 		if !strings.HasPrefix(rel, "bank/") && !strings.HasPrefix(rel, "commerce/") &&
-			!strings.HasPrefix(rel, "bank_dcn/") {
+			!strings.HasPrefix(rel, "bank_dcn/") && !strings.HasPrefix(rel, "harness/") {
 			return nil
 		}
 		// Skip local build/test artifacts (gitignored but still on disk):
@@ -55,6 +56,11 @@ func main() {
 		// dropped by `go build ./...` inside a seed/ project directory.
 		base := filepath.Base(rel)
 		if base == "coverage.out" || base == "coverage.html" {
+			return nil
+		}
+		// Never embed real credentials in the generated archive. Only the
+		// checked-in example is part of the template.
+		if base == ".env" || (strings.HasPrefix(base, ".env.") && base != ".env.example") {
 			return nil
 		}
 		if d.Type().IsRegular() && strings.HasSuffix(rel, "/seed/seed") {

@@ -6,6 +6,21 @@
 
 Think of it as scaffolding for *whole systems*, not just code: what you get is a working miniature of a production-style architecture, useful for learning, demos, integration testing, and as a substrate for tooling experiments.
 
+## What's new in 0.6.0
+
+The `harness` template now runs long commands as background jobs. It returns a
+`job_id` immediately, streams output through a byte cursor, and keeps a
+session workspace on a shared volume. `HARNESS_EXEC_TIMEOUT_MS` defaults to
+300000 ms and the sandbox lease defaults to 3600 seconds. A real
+OpenAI-compatible provider can be configured with `HARNESS_MODEL_NAME`,
+`HARNESS_UPSTREAM_URL`, `HARNESS_PROVIDER_KEY` and `HARNESS_UPSTREAM_PROXY`.
+
+All Go source, comments, log lines, tests and the web console are in English.
+The bilingual architecture docs live at
+[templates/harness/ARCHITECTURE.en.md](templates/harness/ARCHITECTURE.en.md)
+and [templates/harness/ARCHITECTURE.md](templates/harness/ARCHITECTURE.md).
+Local `.env` files are ignored by git and excluded from `templates.tar`.
+
 ## Built-in templates
 
 Each template is a standalone Go module that ships its own README and ARCHITECTURE.md describing its services, ports, databases, and operations. Pick one and generate a runnable copy:
@@ -15,9 +30,10 @@ Each template is a standalone Go module that ships its own README and ARCHITECTU
 | `bank` | Core banking microcosm — 7 Go services, 7 dedicated PostgreSQL databases, internal gRPC reads, RabbitMQ commands/events, Traefik gateway (:18000), double-entry ledger, daily rolling balances, **durable payment-transfer saga** (risk→hold→transfer forward, reverse-order compensation, operator admin gRPC), **full observability stack** (OTel/Jaeger/Prometheus/Grafana + 5 alerts), and **dev/prod Kubernetes overlays** (dev = stateful, prod = external state + SecretProviderClass). | [templates/bank/README.md](templates/bank/README.md) · [ARCHITECTURE.md](templates/bank/ARCHITECTURE.md) |
 | `commerce` | Commerce backend microcosm — 6 Go services, 6 PostgreSQL databases, RabbitMQ saga, Traefik gateway. | [templates/commerce/README.md](templates/commerce/README.md) · [ARCHITECTURE.md](templates/commerce/ARCHITECTURE.md) |
 | `bank_dcn` | DCN unit-architecture simulation — GNS global routing (Redis+MySQL), RMB reliable message bus with transaction coordinator (RabbitMQ), 3 self-contained DCN units across 2 simulated IDCs, ADM global summary & reconcile, 8-gate verify suite (blast radius, crash recovery, idempotency, online expansion, day-end batch), Traefik unified gateway, Prometheus/Grafana/console observability stack. | [templates/bank_dcn/README.md](templates/bank_dcn/README.md) · [ARCHITECTURE.md](templates/bank_dcn/ARCHITECTURE.md) |
+| `harness` | Durable full-fidelity personal harness-agent ecosystem — 21 containers, PostgreSQL state and langgraph checkpoints, langgraph HITL interrupts with approval/resume and time-travel, WORM audit with a hash chain, SVID revocation via a Unix-socket CRL, tenant isolation, sandbox suspend/resume, OpenBao-held workload SVIDs with mutual TLS, a three-unit seccomp-hardened warm sandbox pool with background jobs, log cursors and persistent session workspaces, 69 pairwise isolated networks from a declarative network policy, default-deny egress with HTTPS credential injection, an MCP proxy with per-client consent, OTel-shaped telemetry, generated Kubernetes and Cilium NetworkPolicy parity, an operator web console, and a brain built on `github.com/projanvil/langchain-golang`. Requires Go 1.26+ for the template itself. | [README](templates/harness/README.md) · [中文](templates/harness/README.zh-CN.md) · [ARCHITECTURE](templates/harness/ARCHITECTURE.en.md) · [中文架构](templates/harness/ARCHITECTURE.md) |
 
 ```bash
-jiade init --template <bank|commerce|bank_dcn> --dir ./myproj
+jiade init --template <bank|commerce|bank_dcn|harness> --dir ./myproj
 cd myproj && make up
 ```
 

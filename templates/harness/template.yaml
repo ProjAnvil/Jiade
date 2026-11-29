@@ -1,0 +1,29 @@
+name: harness
+description: Durable full-fidelity personal harness-agent ecosystem — 21 containers, PostgreSQL state and langgraph checkpoints, langgraph HITL interrupts with approval/resume and time-travel, WORM audit with a hash chain, SVID revocation via a Unix-socket CRL, tenant isolation, sandbox suspend/resume, OpenBao-held workload SVIDs with mutual TLS, a three-unit seccomp-hardened warm sandbox pool with background jobs, log cursors and persistent session workspaces, default-deny egress with HTTPS credential injection, MCP proxy with per-client consent, OTel-shaped telemetry, CiliumNetworkPolicy parity, an operator web console, and a configurable OpenAI-compatible model provider with HARNESS_MODEL_NAME, and a Go agent loop built on github.com/projanvil/langchain-golang
+version: 0.6.0
+databases: []
+services:
+  - {name: openbao, port: 8200}
+  - {name: postgres, port: 5432}
+  - {name: identity, port: 8080}
+  - {name: gateway, port: 8080}
+  - {name: console, port: 8080}
+  - {name: brain, port: 8080}
+  - {name: session, port: 8080}
+  - {name: model-router, port: 8080}
+  - {name: policy, port: 8080}
+  - {name: sandbox-manager, port: 8080}
+  - {name: sandbox-1, port: 8080}
+  - {name: sandbox-2, port: 8080}
+  - {name: sandbox-3, port: 8080}
+  - {name: artifact, port: 8080}
+  - {name: mcp-server, port: 8080}
+  - {name: mock-upstream, port: 443}
+  - {name: egress-gateway, port: 3128}
+  - {name: secrets-broker, port: 8080}
+  - {name: worm-store, port: 8080}
+  - {name: audit, port: 8080}
+  - {name: telemetry, port: 8080}
+seed:
+  entrypoint: go run ./cmd/seed
+  scales: [dev]

@@ -1,0 +1,109 @@
+# github.com/dlclark/regexp2/v2 v2.5.1
+## explicit; go 1.25
+github.com/dlclark/regexp2/v2
+github.com/dlclark/regexp2/v2/helpers
+github.com/dlclark/regexp2/v2/syntax
+# github.com/jackc/pgpassfile v1.0.0
+## explicit; go 1.12
+github.com/jackc/pgpassfile
+# github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761
+## explicit; go 1.14
+github.com/jackc/pgservicefile
+# github.com/jackc/pgx/v5 v5.10.0
+## explicit; go 1.25.0
+github.com/jackc/pgx/v5
+github.com/jackc/pgx/v5/internal/iobufpool
+github.com/jackc/pgx/v5/internal/pgio
+github.com/jackc/pgx/v5/internal/sanitize
+github.com/jackc/pgx/v5/internal/stmtcache
+github.com/jackc/pgx/v5/pgconn
+github.com/jackc/pgx/v5/pgconn/ctxwatch
+github.com/jackc/pgx/v5/pgconn/internal/bgreader
+github.com/jackc/pgx/v5/pgproto3
+github.com/jackc/pgx/v5/pgtype
+github.com/jackc/pgx/v5/pgxpool
+# github.com/jackc/puddle/v2 v2.2.2
+## explicit; go 1.19
+github.com/jackc/puddle/v2
+github.com/jackc/puddle/v2/internal/genstack
+# github.com/kr/text v0.2.0
+## explicit
+# github.com/projanvil/langchain-golang v0.14.4
+## explicit; go 1.26
+github.com/projanvil/langchain-golang/core/caches
+github.com/projanvil/langchain-golang/core/callbacks
+github.com/projanvil/langchain-golang/core/chathistory
+github.com/projanvil/langchain-golang/core/decisions
+github.com/projanvil/langchain-golang/core/documents
+github.com/projanvil/langchain-golang/core/embeddings
+github.com/projanvil/langchain-golang/core/httpclient
+github.com/projanvil/langchain-golang/core/language
+github.com/projanvil/langchain-golang/core/lcerrors
+github.com/projanvil/langchain-golang/core/messages
+github.com/projanvil/langchain-golang/core/modelconfig
+github.com/projanvil/langchain-golang/core/mustache
+github.com/projanvil/langchain-golang/core/outputparser
+github.com/projanvil/langchain-golang/core/outputs
+github.com/projanvil/langchain-golang/core/prompts
+github.com/projanvil/langchain-golang/core/ratelimiters
+github.com/projanvil/langchain-golang/core/retrievers
+github.com/projanvil/langchain-golang/core/retry
+github.com/projanvil/langchain-golang/core/runnables
+github.com/projanvil/langchain-golang/core/schema
+github.com/projanvil/langchain-golang/core/stores
+github.com/projanvil/langchain-golang/core/streamevents
+github.com/projanvil/langchain-golang/core/structuredoutput
+github.com/projanvil/langchain-golang/core/structuredquery
+github.com/projanvil/langchain-golang/core/tools
+github.com/projanvil/langchain-golang/core/tracers
+github.com/projanvil/langchain-golang/core/utils
+github.com/projanvil/langchain-golang/core/vectorstores
+github.com/projanvil/langchain-golang/langchain/agents
+github.com/projanvil/langchain-golang/langchain/agents/middleware
+github.com/projanvil/langchain-golang/langchain/chatmodels
+github.com/projanvil/langchain-golang/langchain/tools
+github.com/projanvil/langchain-golang/langgraph/channels
+github.com/projanvil/langchain-golang/langgraph/checkpoint
+github.com/projanvil/langchain-golang/langgraph/checkpoint/serde
+github.com/projanvil/langchain-golang/langgraph/graph
+github.com/projanvil/langchain-golang/langgraph/runtime
+github.com/projanvil/langchain-golang/langgraph/store
+github.com/projanvil/langchain-golang/langgraph/types
+github.com/projanvil/langchain-golang/modelprofiles
+github.com/projanvil/langchain-golang/partners/internal/providerutil
+github.com/projanvil/langchain-golang/partners/openai
+# github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres v0.3.9
+## explicit; go 1.26
+github.com/projanvil/langchain-golang/langgraph/checkpoint/postgres
+# github.com/rogpeppe/go-internal v1.16.0
+## explicit; go 1.25
+# github.com/tiktoken-go/tokenizer v0.8.1
+## explicit; go 1.26
+github.com/tiktoken-go/tokenizer
+github.com/tiktoken-go/tokenizer/codec
+# golang.org/x/net v0.41.0
+## explicit; go 1.23.0
+# golang.org/x/sync v0.17.0
+## explicit; go 1.24.0
+golang.org/x/sync/semaphore
+# golang.org/x/sys v0.34.0
+## explicit; go 1.23.0
+golang.org/x/sys/unix
+# golang.org/x/text v0.29.0
+## explicit; go 1.24.0
+golang.org/x/text/cases
+golang.org/x/text/internal
+golang.org/x/text/internal/language
+golang.org/x/text/internal/language/compact
+golang.org/x/text/internal/tag
+golang.org/x/text/language
+golang.org/x/text/runes
+golang.org/x/text/secure/bidirule
+golang.org/x/text/secure/precis
+golang.org/x/text/transform
+golang.org/x/text/unicode/bidi
+golang.org/x/text/unicode/norm
+golang.org/x/text/width
+# gopkg.in/yaml.v3 v3.0.1
+## explicit
+gopkg.in/yaml.v3

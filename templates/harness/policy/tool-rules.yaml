@@ -1,0 +1,89 @@
+# Tool-layer policy. Decisions are made in the platform layer (policy gateway),
+# never inside the tools themselves. Mirrors the prefix-rule shape of an
+# admin-enforced Codex `default.rules` file.
+
+version: 1
+default: deny
+
+rules:
+  - id: allow-echo
+    tool: run_command
+    argv_prefix: [echo]
+    decision: allow
+    justification: Deterministic smoke command, no filesystem or network side effects.
+  - id: allow-date
+    tool: run_command
+    argv_prefix: [date]
+    decision: allow
+    justification: Read-only clock access.
+  - id: allow-ls
+    tool: run_command
+    argv_prefix: [ls]
+    decision: allow
+    justification: Read-only workspace listing.
+  - id: allow-pwd
+    tool: run_command
+    argv_prefix: [pwd]
+    decision: allow
+    justification: Read-only workspace path inspection.
+  - id: allow-uname
+    tool: run_command
+    argv_prefix: [uname]
+    decision: allow
+    justification: Read-only runtime introspection.
+  - id: allow-sleep
+    tool: run_command
+    argv_prefix: [sleep]
+    decision: allow
+    justification: Long-running timer used to verify async background jobs.
+  - id: allow-cat
+    tool: run_command
+    argv_prefix: [cat]
+    decision: allow
+    justification: Read a file from the session-scoped workspace.
+  - id: allow-head
+    tool: run_command
+    argv_prefix: [head]
+    decision: allow
+    justification: Read the beginning of a workspace file.
+  - id: allow-wc
+    tool: run_command
+    argv_prefix: [wc]
+    decision: allow
+    justification: Count bytes in a workspace file.
+  - id: allow-true
+    tool: run_command
+    argv_prefix: [true]
+    decision: allow
+    justification: No-op command used by probes.
+  - id: allow-exec-status
+    tool: exec_status
+    decision: allow
+    justification: Read the status and output cursor of a background job.
+  - id: allow-exec-kill
+    tool: exec_kill
+    decision: allow
+    justification: Cancel a background job before its timeout.
+  - id: allow-mcp-call
+    tool: mcp_call
+    decision: allow
+    justification: MCP calls are mediated by the platform proxy with per-client consent.
+  - id: approval-publish
+    tool: publish_artifact
+    decision: approval_required
+    justification: Publishing a durable artifact is an explicit human-gated step.
+  - id: deny-internal-fetch
+    tool: web_fetch
+    url_deny_prefixes:
+      - http://169.254.169.254
+      - http://localhost
+      - http://127.
+      - http://10.
+      - http://192.168.
+      - http://172.
+    decision: deny
+    justification: Cloud metadata and private address space are never reachable through tools.
+  - id: allow-fetch
+    tool: web_fetch
+    decision: allow
+    justification: Public fetches still pass through the default-deny egress allowlist.

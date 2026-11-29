@@ -1,0 +1,158 @@
+# Single source of truth for the harness network architecture.
+#
+# Docker Compose has no CNI and therefore no NetworkPolicy object. This file
+# expresses the same intent declaratively. `cmd/policygen` verifies that
+# compose.yaml matches it and renders the egress allowlist plus a Kubernetes
+# NetworkPolicy parity manifest.
+#
+# Rule: every flow gets its own two-member internal bridge network. A shared
+# network would create a full mesh between all of its members and silently
+# widen the policy. Direction and method are enforced at L7 by workload SVIDs
+# and by write-only endpoints, not by Docker itself.
+
+version: 1
+default: deny
+
+workloads:
+  - {name: gateway,         tier: access,     port: 8080, label: harness/role=gateway,         published: true}
+  - {name: console,         tier: operator,   port: 8080, label: harness/role=console,         published: true}
+  - {name: brain,           tier: control,    port: 8080, label: harness/role=brain}
+  - {name: session,         tier: control,    port: 8080, label: harness/role=session}
+  - {name: model-router,    tier: control,    port: 8080, label: harness/role=model-router}
+  - {name: policy,          tier: execution,  port: 8080, label: harness/role=policy}
+  - {name: sandbox-manager, tier: execution,  port: 8080, label: harness/role=sandbox-manager}
+  - {name: sandbox-1,       tier: execution,  port: 8080, label: harness/role=sandbox-1}
+  - {name: sandbox-2,       tier: execution,  port: 8080, label: harness/role=sandbox-2}
+  - {name: sandbox-3,       tier: execution,  port: 8080, label: harness/role=sandbox-3}
+  - {name: artifact,        tier: execution,  port: 8080, label: harness/role=artifact}
+  - {name: egress-gateway,  tier: egress,     port: 3128, label: harness/role=egress-gateway}
+  - {name: secrets-broker,  tier: governance, port: 8080, label: harness/role=secrets-broker}
+  - {name: audit,           tier: governance, port: 8080, label: harness/role=audit}
+  - {name: identity,        tier: governance, port: 8080, label: harness/role=identity}
+  - {name: openbao,         tier: governance, port: 8200, label: harness/role=openbao}
+  - {name: telemetry,       tier: governance, port: 8080, label: harness/role=telemetry}
+
+# Special segments. hp_edge and hp_console carry the only published host ports.
+# Both disable IP masquerade at the bridge driver so those containers keep
+# inbound published-port access but have no outbound internet route.
+# hp_wan is the only internet-capable network and has exactly one member.
+  - {name: postgres,      tier: governance, port: 5432, label: harness/role=postgres}
+  - {name: worm-store,    tier: governance, port: 8080, label: harness/role=worm-store}
+  - {name: mcp-server,    tier: execution,  port: 8080, label: harness/role=mcp-server}
+  - {name: mock-upstream, tier: fixture,    port: 443,  label: harness/role=mock-upstream}
+
+segments:
+  - name: hp_edge
+    kind: ingress
+    internal: false
+    members: [gateway]
+  - name: hp_console
+    kind: ingress
+    internal: false
+    members: [console]
+  - name: hp_wan
+    kind: egress
+    internal: false
+    members: [egress-gateway]
+
+flows:
+  - {from: console,         to: gateway,        network: hp_console_gateway,     port: 8080, protocol: tcp}
+  - {from: console,         to: telemetry,      network: hp_console_telemetry,   port: 8080, protocol: tcp}
+  - {from: console,         to: sandbox-manager, network: hp_console_manager,    port: 8080, protocol: tcp}
+  - {from: console,         to: session,        network: hp_console_session,    port: 8080, protocol: tcp}
+  - {from: console,         to: identity,       network: hp_console_identity,   port: 8080, protocol: tcp}
+  - {from: gateway,         to: brain,          network: hp_gw_brain,           port: 8080, protocol: tcp}
+  - {from: gateway,         to: session,        network: hp_gw_session,         port: 8080, protocol: tcp}
+  - {from: gateway,         to: telemetry,      network: hp_gw_telemetry,       port: 8080, protocol: tcp}
+  - {from: brain,           to: session,        network: hp_brain_session,      port: 8080, protocol: tcp}
+  - {from: brain,           to: model-router,   network: hp_brain_model,        port: 8080, protocol: tcp}
+  - {from: brain,           to: policy,         network: hp_brain_policy,       port: 8080, protocol: tcp}
+  - {from: brain,           to: telemetry,      network: hp_brain_telemetry,    port: 8080, protocol: tcp}
+  - {from: session,         to: telemetry,      network: hp_session_telemetry,  port: 8080, protocol: tcp}
+  - {from: model-router,    to: egress-gateway, network: hp_model_egress,       port: 3128, protocol: tcp}
+  - {from: model-router,    to: telemetry,      network: hp_model_telemetry,    port: 8080, protocol: tcp}
+  - {from: policy,          to: sandbox-manager, network: hp_policy_manager,     port: 8080, protocol: tcp}
+  - {from: policy,          to: sandbox-1,      network: hp_policy_sandbox_1,   port: 8080, protocol: tcp}
+  - {from: policy,          to: sandbox-2,      network: hp_policy_sandbox_2,   port: 8080, protocol: tcp}
+  - {from: policy,          to: sandbox-3,      network: hp_policy_sandbox_3,   port: 8080, protocol: tcp}
+  - {from: policy,          to: artifact,       network: hp_policy_artifact,    port: 8080, protocol: tcp}
+  - {from: policy,          to: egress-gateway, network: hp_policy_egress,      port: 3128, protocol: tcp}
+  - {from: policy,          to: telemetry,      network: hp_policy_telemetry,   port: 8080, protocol: tcp}
+  - {from: sandbox-manager, to: sandbox-1,      network: hp_manager_sandbox_1,  port: 8080, protocol: tcp}
+  - {from: sandbox-manager, to: sandbox-2,      network: hp_manager_sandbox_2,  port: 8080, protocol: tcp}
+  - {from: sandbox-manager, to: sandbox-3,      network: hp_manager_sandbox_3,  port: 8080, protocol: tcp}
+  - {from: sandbox-manager, to: telemetry,      network: hp_manager_telemetry,  port: 8080, protocol: tcp}
+  - {from: sandbox-1,       to: artifact,       network: hp_s1_artifact,        port: 8080, protocol: tcp}
+  - {from: sandbox-2,       to: artifact,       network: hp_s2_artifact,        port: 8080, protocol: tcp}
+  - {from: sandbox-3,       to: artifact,       network: hp_s3_artifact,        port: 8080, protocol: tcp}
+  - {from: sandbox-1,       to: telemetry,      network: hp_s1_telemetry,       port: 8080, protocol: tcp}
+  - {from: sandbox-2,       to: telemetry,      network: hp_s2_telemetry,       port: 8080, protocol: tcp}
+  - {from: sandbox-3,       to: telemetry,      network: hp_s3_telemetry,       port: 8080, protocol: tcp}
+  - {from: sandbox-1,       to: audit,          network: hp_s1_audit,           port: 8080, protocol: tcp}
+  - {from: sandbox-2,       to: audit,          network: hp_s2_audit,           port: 8080, protocol: tcp}
+  - {from: sandbox-3,       to: audit,          network: hp_s3_audit,           port: 8080, protocol: tcp}
+  - {from: artifact,        to: telemetry,      network: hp_artifact_telemetry,  port: 8080, protocol: tcp}
+  - {from: egress-gateway,  to: secrets-broker, network: hp_egress_secrets,     port: 8080, protocol: tcp}
+  - {from: egress-gateway,  to: telemetry,      network: hp_egress_telemetry,   port: 8080, protocol: tcp}
+  - {from: secrets-broker,  to: identity,       network: hp_secrets_identity,   port: 8080, protocol: tcp}
+  - {from: secrets-broker,  to: telemetry,      network: hp_secrets_telemetry,  port: 8080, protocol: tcp}
+  - {from: identity,        to: openbao,        network: hp_identity_openbao,   port: 8200, protocol: tcp}
+  - {from: identity,        to: telemetry,      network: hp_identity_telemetry, port: 8080, protocol: tcp}
+  - {from: audit,           to: telemetry,      network: hp_audit_telemetry,    port: 8080, protocol: tcp}
+  - {from: gateway,         to: audit,          network: hp_gw_audit,           port: 8080, protocol: tcp}
+  - {from: brain,           to: audit,          network: hp_brain_audit,        port: 8080, protocol: tcp}
+  - {from: session,         to: audit,          network: hp_session_audit,      port: 8080, protocol: tcp}
+  - {from: model-router,    to: audit,          network: hp_model_audit,        port: 8080, protocol: tcp}
+  - {from: policy,          to: audit,          network: hp_policy_audit,       port: 8080, protocol: tcp}
+  - {from: artifact,        to: audit,          network: hp_artifact_audit,     port: 8080, protocol: tcp}
+  - {from: egress-gateway,  to: audit,          network: hp_egress_audit,       port: 8080, protocol: tcp}
+  - {from: sandbox-manager, to: audit,          network: hp_manager_audit,      port: 8080, protocol: tcp}
+
+  - {from: session,        to: postgres,      network: hp_session_pg,        port: 5432, protocol: tcp}
+  - {from: audit,          to: postgres,      network: hp_audit_pg,          port: 5432, protocol: tcp}
+  - {from: artifact,       to: postgres,      network: hp_artifact_pg,       port: 5432, protocol: tcp}
+  - {from: telemetry,      to: postgres,      network: hp_telemetry_pg,      port: 5432, protocol: tcp}
+  - {from: brain,          to: postgres,      network: hp_brain_pg,          port: 5432, protocol: tcp}
+  - {from: audit,          to: worm-store,    network: hp_audit_worm,        port: 8080, protocol: tcp}
+  - {from: console,        to: worm-store,    network: hp_console_worm,      port: 8080, protocol: tcp}
+  - {from: console,        to: audit,         network: hp_console_audit,     port: 8080, protocol: tcp}
+  - {from: console,        to: policy,        network: hp_console_policy,    port: 8080, protocol: tcp}
+  - {from: policy,         to: mcp-server,    network: hp_policy_mcp,        port: 8080, protocol: tcp}
+  - {from: mcp-server,     to: telemetry,     network: hp_mcp_telemetry,     port: 8080, protocol: tcp}
+  - {from: worm-store,     to: telemetry,     network: hp_worm_telemetry,    port: 8080, protocol: tcp}
+  - {from: mock-upstream,  to: telemetry,     network: hp_mock_telemetry,    port: 8080, protocol: tcp}
+  - {from: egress-gateway, to: identity,      network: hp_egress_identity,   port: 8080, protocol: tcp}
+  - {from: egress-gateway, to: mock-upstream, network: hp_egress_mock,       port: 443,  protocol: tcp}
+
+  - {from: console,  to: brain,     network: hp_console_brain, port: 8080, protocol: tcp}
+  - {from: policy,   to: postgres,  network: hp_policy_pg,     port: 5432, protocol: tcp}
+  - {from: identity, to: postgres,  network: hp_identity_pg,   port: 5432, protocol: tcp}
+
+egress:
+  # Anything not listed here is refused by the egress gateway.
+  allow_domains:
+    - api.openai.com
+    - api.deepseek.com
+    - api.anthropic.com
+    - api.groq.com
+    - "*.openai.com"
+    - proxy.golang.org
+    - registry.npmjs.org
+    - github.com
+    - raw.githubusercontent.com
+    - example.com
+    - mock-upstream
+  deny_cidrs:
+    - 169.254.169.254/32
+    - 169.254.0.0/16
+    - 127.0.0.0/8
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - ::1/128
+    - fd00::/8
+  inject_credentials_for:
+    - api.openai.com
+    - api.deepseek.com
+    - mock-upstream

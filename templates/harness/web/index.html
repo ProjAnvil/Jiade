@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harness Control Plane</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1 class="app-title">Harness <span class="accent">Control Plane</span></h1>
+    <div class="status-cluster">
+      <span id="status-dot" class="status-dot"></span>
+      <span id="status-label" class="status-label">LIVE</span>
+    </div>
+    <div class="header-spacer"></div>
+    <div class="header-stat"><span id="container-count">0 containers</span></div>
+    <div class="header-stat"><span id="utc-time">-- UTC</span></div>
+  </header>
+
+  <div id="error-banner" class="error-banner" hidden>
+    <div id="error-banner-body" class="error-banner-body"></div>
+    <button id="error-banner-close" type="button" class="error-close">dismiss</button>
+  </div>
+
+  <main class="dashboard">
+    <section class="panel span-2">
+      <div class="panel-head">
+        <h2 class="panel-title">Service Topology</h2>
+        <span class="panel-sub">grouped by role</span>
+      </div>
+      <div id="topology"><p class="muted">Loading services ...</p></div>
+    </section>
+
+    <section class="panel span-2">
+      <div class="panel-head">
+        <h2 class="panel-title">Metrics</h2>
+        <span class="panel-sub">cumulative counters</span>
+      </div>
+      <div id="metrics" class="metrics-grid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">Warm Pool</h2>
+        <span class="panel-sub">sandbox units</span>
+      </div>
+      <div id="pool-summary" class="pool-summary"></div>
+      <div id="pool-units" class="table-scroll"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">Task Submit</h2>
+        <span class="panel-sub">POST /api/v1/tasks</span>
+      </div>
+      <form id="task-form" class="task-form">
+        <input id="task-input" class="task-input" type="text"
+               placeholder="run echo harness-ok" autocomplete="off" spellcheck="false">
+        <button id="task-submit" type="submit" class="btn">Run Task</button>
+      </form>
+      <div id="task-result"><p class="muted">No task submitted yet.</p></div>
+      <div class="field-label" id="task-timeline-title">Event timeline</div>
+      <div id="task-timeline"><p class="muted">Awaiting a task ...</p></div>
+    </section>
+
+    <section class="panel span-2">
+      <div class="panel-head">
+        <h2 class="panel-title">Trace Waterfall</h2>
+        <span class="panel-sub">click a row to inspect spans</span>
+      </div>
+      <div class="split">
+        <div class="split-main table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Trace ID</th>
+                <th>Span</th>
+                <th>Service</th>
+                <th>Duration (ms)</th>
+                <th>Status</th>
+                <th>Waterfall</th>
+              </tr>
+            </thead>
+            <tbody id="traces-body"></tbody>
+          </table>
+        </div>
+        <div class="split-side">
+          <div id="trace-detail" class="detail-pane">
+            <p class="muted">Select a trace row to inspect spans.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">Decision Feed</h2>
+        <span class="panel-sub">newest first</span>
+      </div>
+      <div id="decisions" class="decision-feed"><p class="muted">Loading decisions ...</p></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">Sessions</h2>
+        <span class="panel-sub">click to load events</span>
+      </div>
+      <div id="sessions" class="session-list"><p class="muted">Loading sessions ...</p></div>
+      <div class="session-events">
+        <div class="field-label" id="session-events-title">Session events</div>
+        <div id="session-events"><p class="muted">Select a session ...</p></div>
+      </div>
+    </section>
+
+    <section class="panel span-2">
+      <div class="panel-head">
+        <h2 class="panel-title">Governance Evidence</h2>
+        <span class="panel-sub">PostgreSQL hash chain, WORM objects, MCP usage</span>
+      </div>
+      <div class="task-form">
+        <button id="mcp-submit" type="button" class="btn">Call MCP Tool</button>
+        <span id="mcp-result" class="muted">No MCP call yet.</span>
+      </div>
+      <div id="chain-info" class="session-events">
+        <div class="field-label">Audit chain</div>
+        <p class="muted">Loading ...</p>
+      </div>
+    </section>
+
+    <section class="panel span-2">
+      <div class="panel-head">
+        <h2 class="panel-title">Control Plane</h2>
+        <span class="panel-sub">HITL approvals, tenants, SVID revocation, sandbox lifecycle</span>
+      </div>
+      <div class="task-form">
+        <button id="hitl-submit" type="button" class="btn">Request Approval</button>
+        <span id="hitl-result" class="muted">No approval request yet.</span>
+      </div>
+      <div id="approvals" class="decision-feed"><p class="muted">Loading approvals ...</p></div>
+      <div class="task-form">
+        <input id="revoke-id" type="text" class="task-input" value="spiffe://harness.local/execution/sandbox-1" />
+        <button id="revoke-submit" type="button" class="btn">Revoke SVID</button>
+        <button id="crl-submit" type="button" class="btn">Show CRL</button>
+        <button id="suspend-submit" type="button" class="btn">Suspend sandbox-1</button>
+        <button id="resume-submit" type="button" class="btn">Resume sandbox-1</button>
+        <span id="control-result" class="muted">No action yet.</span>
+      </div>
+      <div id="tenants" class="session-list"><p class="muted">Loading tenants ...</p></div>
+      <div class="task-form">
+        <input id="long-argv" type="text" class="task-input" value="sleep 20" />
+        <button id="long-submit" type="button" class="btn">Start Job</button>
+        <button id="long-poll" type="button" class="btn">Poll</button>
+        <span id="long-result" class="muted">No job yet.</span>
+      </div>
+    </section>
+  </main>
+
+  <noscript>This console requires JavaScript.</noscript>
+  <script src="app.js" defer></script>
+</body>
+</html>
