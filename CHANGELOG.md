@@ -193,6 +193,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added the English architecture document and language-policy section.
 - Documented provider configuration, long-running commands, workspaces and
   local credential handling in both READMEs.
+- Added `.github/workflows/release.yml`, which publishes version tags with `gh`
+  using the categorized release notes.
 
 ## [0.5.0] - 2026-11-21
 
